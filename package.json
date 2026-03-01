@@ -1,0 +1,240 @@
+
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { HashRouter, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import { 
+  LayoutDashboard, 
+  MessageSquare, 
+  Users, 
+  Kanban, 
+  Settings, 
+  Bell, 
+  Search,
+  Plus,
+  User as UserIcon,
+  Bot,
+  BotOff,
+  Building2,
+  Trash2
+} from 'lucide-react';
+import DashboardView from './components/DashboardView';
+import InboxView from './components/InboxView';
+import PipelineView from './components/PipelineView';
+import ContactsView from './components/ContactsView';
+import SettingsView from './components/SettingsView';
+import ContactModal from './components/ContactModal';
+import { Contact, Message, Channel, PipelineStage } from './types';
+import { INITIAL_CONTACTS, PIPELINE_STAGES as INITIAL_STAGES, DEFAULT_AVATAR } from './constants';
+import { getBotResponse } from './services/geminiService';
+
+const AppContent: React.FC = () => {
+  // Persistence: All data stays in the browser's localStorage
+  const [contacts, setContacts] = useState<Contact[]>(() => {
+    const saved = localStorage.getItem('ib_contacts');
+    return saved ? JSON.parse(saved) : INITIAL_CONTACTS;
+  });
+
+  const [pipelineStages, setPipelineStages] = useState<PipelineStage[]>(() => {
+    const saved = localStorage.getItem('ib_stages');
+    return saved ? JSON.parse(saved) : INITIAL_STAGES;
+  });
+
+  const [messages, setMessages] = useState<Record<string, Message[]>>(() => {
+    const saved = localStorage.getItem('ib_messages');
+    return saved ? JSON.parse(saved) : {};
+  });
+
+  const [isBotPaused, setIsBotPaused] = useState<boolean>(() => {
+    const saved = localStorage.getItem('ib_bot_paused');
+    return saved === 'true';
+  });
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [notifications, setNotifications] = useState<{id: number, text: string, time: string, read: boolean, contactId?: string}[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [isContactModalOpen, setIsContactModalOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState<Contact | null>(null);
+
+  // Sync state to localStorage on every change
+  useEffect(() => {
+    localStorage.setItem('ib_contacts', JSON.stringify(contacts));
+    localStorage.setItem('ib_stages', JSON.stringify(pipelineStages));
+    localStorage.setItem('ib_messages', JSON.stringify(messages));
+    localStorage.setItem('ib_bot_paused', isBotPaused.toString());
+  }, [contacts, pipelineStages, messages, isBotPaused]);
+
+  // Global Search: Filters by name, email or phone
+  const filteredContacts = useMemo(() => {
+    const query = searchQuery.toLowerCase().trim();
+    if (!query) return contacts;
+    const words = query.split(/\s+/);
+    return contacts.filter(c => {
+      const searchStr = `${c.firstName} ${c.lastName} ${c.email || ''} ${c.phone || ''}`.toLowerCase();
+      return words.every(word => searchStr.includes(word));
+    });
+  }, [contacts, searchQuery]);
+
+  // Omnichannel Message Simulation / Entry Point
+  const handleIncomingMessage = useCallback(async (text: string, channel: Channel, senderInfo: { firstName: string, lastName: string, identifier: string }) => {
+    const existing = contacts.find(c => c.phone === senderInfo.identifier || c.email === senderInfo.identifier);
+    let contactId = existing?.id;
+
+    if (!existing) {
+      contactId = Math.random().toString(36).substr(2, 9);
+      const newContact: Contact = {
+        id: contactId,
+        firstName: senderInfo.firstName,
+        lastName: senderInfo.lastName,
+        phone: channel !== 'gmail' ? senderInfo.identifier : undefined,
+        email: channel === 'gmail' ? senderInfo.identifier : undefined,
+        avatar: `https://picsum.photos/seed/${contactId}/200`,
+        channel: channel,
+        status: 'lead',
+        pipelineStage: pipelineStages[0]?.id || 'prospect',
+        lastMessage: text,
+        lastMessageTime: new Date(),
+        notes: `Lead automático (${channel})`
+      };
+      setContacts(prev => [newContact, ...prev]);
+      setNotifications(prev => [{ id: Date.now(), text: `Mensaje de ${senderInfo.firstName}`, time: "Ahora", read: false, contactId: contactId }, ...prev]);
+    }
+
+    const userMsg: Message = { id: Date.now().toString(), senderId: contactId!, text: text, timestamp: new Date(), isBot: false, channel: channel };
+    setMessages(prev => ({ ...prev, [contactId!]: [...(prev[contactId!] || []), userMsg] }));
+
+    if (!isBotPaused) {
+      const botReply = await getBotResponse(text, senderInfo.firstName);
+      const botMsg: Message = { id: (Date.now() + 1).toString(), senderId: 'bot', text: botReply, timestamp: new Date(), isBot: true, channel: channel };
+      setMessages(prev => ({ ...prev, [contactId!]: [...(prev[contactId!] || []), botMsg] }));
+    }
+  }, [contacts, isBotPaused, pipelineStages]);
+
+  const handleAddOrUpdateContact = (data: Partial<Contact>) => {
+    if (editingContact) {
+      setContacts(prev => prev.map(c => c.id === editingContact.id ? { ...c, ...data } as Contact : c));
+    } else {
+      const newId = Math.random().toString(36).substr(2, 9);
+      const newC: Contact = {
+        id: newId,
+        firstName: data.firstName || 'Nuevo',
+        lastName: data.lastName || 'Contacto',
+        email: data.email,
+        phone: data.phone,
+        notes: data.notes,
+        avatar: DEFAULT_AVATAR,
+        channel: data.channel || 'whatsapp',
+        status: 'lead',
+        pipelineStage: data.pipelineStage || pipelineStages[0]?.id || 'prospect',
+        lastMessage: 'Creado manualmente',
+        lastMessageTime: new Date(),
+      };
+      setContacts(prev => [newC, ...prev]);
+      setMessages(prev => ({ ...prev, [newId]: [] }));
+    }
+    setEditingContact(null);
+  };
+
+  // ATOMIC DELETE: Removes everything related to the contact
+  const handleDeleteContact = (id: string) => {
+    setContacts(prev => prev.filter(c => c.id !== id));
+    setMessages(prev => {
+      const next = { ...prev };
+      delete next[id];
+      return { ...next };
+    });
+    setNotifications(prev => prev.filter(n => n.contactId !== id));
+  };
+
+  return (
+    <div className="flex h-screen bg-slate-50 text-slate-900 overflow-hidden">
+      <aside className="w-64 bg-white border-r flex flex-col shrink-0">
+        <div className="p-6">
+          <div className="flex items-center gap-2 text-[#989164] mb-8">
+            <div className="w-8 h-8 bg-[#989164] rounded-lg flex items-center justify-center text-white">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <span className="font-bold text-xl tracking-tight">India Brava</span>
+          </div>
+          <nav className="space-y-1">
+            {[
+              { icon: LayoutDashboard, label: 'Dashboard', path: '/' },
+              { icon: MessageSquare, label: 'Inbox Omnicanal', path: '/inbox' },
+              { icon: Kanban, label: 'Pipeline', path: '/pipeline' },
+              { icon: Users, label: 'Contactos', path: '/contacts' },
+              { icon: Settings, label: 'Configuración', path: '/settings' },
+            ].map((item) => (
+              <Link key={item.path} to={item.path} className={`flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all ${useLocation().pathname === item.path ? 'bg-[#989164]/10 text-[#989164]' : 'text-slate-500 hover:bg-slate-50'}`}>
+                <item.icon className="w-5 h-5" /> {item.label}
+              </Link>
+            ))}
+          </nav>
+        </div>
+        <div className="mt-auto p-6 border-t text-center">
+          <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest">India Brava v2.5.0</p>
+        </div>
+      </aside>
+
+      <main className="flex-1 flex flex-col overflow-hidden">
+        <header className="h-16 border-b bg-white flex items-center justify-between px-6 shrink-0 z-20">
+          <div className="flex items-center gap-4">
+            <h1 className="text-xl font-bold text-[#989164]">India Brava</h1>
+            <div className="relative hidden md:block">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Buscar..." className="pl-10 pr-4 py-1.5 bg-slate-100 border-none rounded-full text-sm focus:ring-2 focus:ring-[#989164] w-64 outline-none" />
+            </div>
+          </div>
+          <div className="flex items-center gap-4">
+            <button onClick={() => setIsBotPaused(!isBotPaused)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-bold transition-all ${isBotPaused ? 'bg-amber-100 text-amber-700' : 'bg-[#989164]/10 text-[#989164]'}`}>
+              {isBotPaused ? <BotOff className="w-4 h-4" /> : <Bot className="w-4 h-4" />} {isBotPaused ? 'Bot Pausado' : 'Bot Activo'}
+            </button>
+            <button onClick={() => { setEditingContact(null); setIsContactModalOpen(true); }} className="bg-[#989164] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#868156] shadow-lg shadow-[#989164]/20">
+              <Plus className="w-4 h-4" /> Nuevo Contacto
+            </button>
+            <div className="relative">
+              <button onClick={() => setShowNotifications(!showNotifications)} className={`p-2 rounded-full relative transition-colors ${showNotifications ? 'bg-[#989164]/10 text-[#989164]' : 'text-slate-500 hover:bg-slate-100'}`}>
+                <Bell className="w-5 h-5" />
+                {notifications.some(n => !n.read) && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full border-2 border-white"></span>}
+              </button>
+              {showNotifications && (
+                <div className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-2xl border border-slate-100 py-2 z-50">
+                  <div className="px-4 py-2 border-b flex justify-between items-center">
+                    <span className="font-bold text-sm">Notificaciones</span>
+                    <button onClick={() => setNotifications(prev => prev.map(n => ({ ...n, read: true })))} className="text-[10px] text-[#989164] font-bold hover:underline">Marcar todo</button>
+                  </div>
+                  <div className="max-h-64 overflow-y-auto">
+                    {notifications.length > 0 ? notifications.map(n => (
+                      <div key={n.id} className={`px-4 py-3 hover:bg-slate-50 flex gap-3 items-start border-b border-slate-50 last:border-0 ${!n.read ? 'bg-[#989164]/5' : ''}`}>
+                        <div className={`mt-1 w-2 h-2 rounded-full shrink-0 ${!n.read ? 'bg-[#989164]' : 'bg-slate-200'}`}></div>
+                        <div><p className="text-xs text-slate-800 font-medium">{n.text}</p><p className="text-[10px] text-slate-400 mt-0.5">{n.time}</p></div>
+                      </div>
+                    )) : <div className="p-4 text-center text-xs text-slate-400">Sin notificaciones</div>}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 border border-slate-200"><UserIcon className="w-4 h-4" /></div>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-hidden">
+          <Routes>
+            <Route path="/" element={<DashboardView contacts={filteredContacts} />} />
+            <Route path="/inbox" element={<InboxView contacts={filteredContacts} messages={messages} setMessages={setMessages} setContacts={setContacts} onEditContact={(c) => { setEditingContact(c); setIsContactModalOpen(true); }} onDeleteContact={handleDeleteContact} />} />
+            <Route path="/pipeline" element={<PipelineView contacts={filteredContacts} setContacts={setContacts} stages={pipelineStages} setStages={setPipelineStages} />} />
+            <Route path="/contacts" element={<ContactsView contacts={filteredContacts} onEditContact={(c) => { setEditingContact(c); setIsContactModalOpen(true); }} onNewContact={() => { setEditingContact(null); setIsContactModalOpen(true); }} onDeleteContact={handleDeleteContact} stages={pipelineStages} />} />
+            <Route path="/settings" element={<SettingsView isBotPaused={isBotPaused} setIsBotPaused={setIsBotPaused} />} />
+          </Routes>
+        </div>
+      </main>
+
+      <ContactModal isOpen={isContactModalOpen} onClose={() => setIsContactModalOpen(false)} onSave={handleAddOrUpdateContact} contact={editingContact} stages={pipelineStages} />
+    </div>
+  );
+};
+
+const App: React.FC = () => (
+  <HashRouter>
+    <AppContent />
+  </HashRouter>
+);
+
+export default App;

@@ -1,0 +1,326 @@
+
+import React, { useState, useEffect } from 'react';
+import { 
+  MessageCircle, 
+  Facebook, 
+  Instagram, 
+  Mail, 
+  Bot, 
+  BotOff,
+  CheckCircle2, 
+  AlertCircle,
+  ExternalLink,
+  ShieldCheck,
+  Key,
+  Settings2,
+  Loader2,
+  X,
+  Lock,
+  Globe,
+  Database,
+  Power
+} from 'lucide-react';
+import { ConnectionConfig } from '../types';
+
+interface SettingsViewProps {
+  isBotPaused: boolean;
+  setIsBotPaused: (paused: boolean) => void;
+}
+
+const SettingsView: React.FC<SettingsViewProps> = ({ isBotPaused, setIsBotPaused }) => {
+  const [activeModal, setActiveModal] = useState<string | null>(null);
+  const [isTesting, setIsTesting] = useState(false);
+  const [connections, setConnections] = useState<Record<string, ConnectionConfig>>(() => {
+    const saved = localStorage.getItem('nexus_connections');
+    return saved ? JSON.parse(saved) : {
+      whatsapp: { id: 'whatsapp', isConnected: false, credentials: {} },
+      facebook: { id: 'facebook', isConnected: false, credentials: {} },
+      instagram: { id: 'instagram', isConnected: false, credentials: {} },
+      gmail: { id: 'gmail', isConnected: false, credentials: {} },
+      dialogflow: { id: 'dialogflow', isConnected: false, credentials: {} },
+    };
+  });
+
+  useEffect(() => {
+    localStorage.setItem('nexus_connections', JSON.stringify(connections));
+  }, [connections]);
+
+  const handleConnect = async (id: string, creds: Record<string, string>) => {
+    setIsTesting(true);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    
+    setConnections(prev => ({
+      ...prev,
+      [id]: {
+        ...prev[id],
+        isConnected: true,
+        credentials: creds,
+        lastSync: new Date()
+      }
+    }));
+    setIsTesting(false);
+    setActiveModal(null);
+  };
+
+  const handleDisconnect = (id: string) => {
+    if (window.confirm(`¿Estás seguro de que deseas desconectar ${id}? Se borrarán las credenciales.`)) {
+      setConnections(prev => ({
+        ...prev,
+        [id]: { ...prev[id], isConnected: false, credentials: {} }
+      }));
+    }
+  };
+
+  const ConnectionCard = ({ 
+    id, 
+    title, 
+    description, 
+    icon: Icon, 
+    color 
+  }: { 
+    id: string, 
+    title: string, 
+    description: string, 
+    icon: any, 
+    color: string 
+  }) => {
+    const conn = connections[id];
+    return (
+      <div className="bg-white p-6 rounded-2xl border border-slate-100 shadow-sm flex flex-col hover:shadow-md transition-shadow">
+        <div className="flex justify-between items-start mb-4">
+          <div className={`p-3 rounded-xl ${color} bg-opacity-10`}>
+            <Icon className={`w-6 h-6 ${color.replace('bg-', 'text-')}`} />
+          </div>
+          <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+            conn.isConnected ? 'bg-green-100 text-green-700' : 'bg-slate-100 text-slate-500'
+          }`}>
+            {conn.isConnected ? <CheckCircle2 className="w-3 h-3" /> : <AlertCircle className="w-3 h-3" />}
+            {conn.isConnected ? 'Activo' : 'Inactivo'}
+          </div>
+        </div>
+        <h3 className="text-lg font-bold text-slate-800 mb-1">{title}</h3>
+        <p className="text-sm text-slate-500 mb-6 flex-1">{description}</p>
+        
+        {conn.isConnected ? (
+          <div className="space-y-3">
+            <div className="text-[10px] text-slate-400 flex items-center gap-1">
+              <Globe className="w-3 h-3" /> Sincronizado: {new Date(conn.lastSync!).toLocaleString()}
+            </div>
+            <div className="flex gap-2">
+              <button 
+                onClick={() => setActiveModal(id)}
+                className="flex-1 py-2 bg-slate-50 text-slate-600 rounded-xl text-xs font-bold hover:bg-slate-100 transition-all flex items-center justify-center gap-2"
+              >
+                <Settings2 className="w-3.5 h-3.5" /> Configurar
+              </button>
+              <button 
+                onClick={() => handleDisconnect(id)}
+                className="px-3 py-2 bg-red-50 text-red-600 rounded-xl text-xs font-bold hover:bg-red-100 transition-all"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button 
+            onClick={() => setActiveModal(id)}
+            className="w-full py-2.5 bg-[#989164] text-white rounded-xl text-sm font-bold hover:bg-[#868156] shadow-lg shadow-[#989164]/20 transition-all"
+          >
+            Conectar Canal
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="p-8 h-full overflow-y-auto bg-slate-50">
+      <div className="max-w-5xl mx-auto">
+        <div className="mb-8 flex justify-between items-center">
+          <div>
+            <h2 className="text-2xl font-bold text-slate-800">Configuración</h2>
+            <p className="text-slate-500">Gestiona tus conexiones India Brava.</p>
+          </div>
+          <button 
+            onClick={() => setIsBotPaused(!isBotPaused)}
+            className={`flex items-center gap-3 px-6 py-3 rounded-2xl font-bold transition-all shadow-lg ${
+              isBotPaused 
+                ? 'bg-amber-500 text-white shadow-amber-200' 
+                : 'bg-[#989164] text-white shadow-[#989164]/20'
+            }`}
+          >
+            <Power className="w-5 h-5" />
+            {isBotPaused ? 'Reanudar Bot' : 'Pausar Bot'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-12">
+          <ConnectionCard 
+            id="whatsapp"
+            title="WhatsApp Cloud API"
+            description="Conexión oficial vía Meta for Developers. Requiere Phone ID y Permanent Token."
+            icon={MessageCircle}
+            color="bg-green-500"
+          />
+          <ConnectionCard 
+            id="facebook"
+            title="FB Messenger"
+            description="Gestiona los mensajes de tu Fan Page de Facebook automáticamente."
+            icon={Facebook}
+            color="bg-blue-600"
+          />
+          <ConnectionCard 
+            id="instagram"
+            title="Instagram Direct"
+            description="API de Mensajería de Instagram para cuentas profesionales."
+            icon={Instagram}
+            color="bg-pink-500"
+          />
+          <ConnectionCard 
+            id="gmail"
+            title="Gmail API"
+            description="Sincronización vía OAuth 2.0 para lectura y envío de correos."
+            icon={Mail}
+            color="bg-red-500"
+          />
+          <ConnectionCard 
+            id="dialogflow"
+            title="Google Dialogflow"
+            description="Motor de IA conversacional. Requiere archivo JSON de Service Account."
+            icon={Bot}
+            color="bg-orange-500"
+          />
+        </div>
+
+        {/* BOT STATUS SECTION */}
+        <div className="bg-white rounded-3xl border border-slate-100 shadow-sm p-8 flex items-center gap-8">
+          <div className={`p-6 rounded-3xl ${isBotPaused ? 'bg-amber-50' : 'bg-[#989164]/10'}`}>
+            {isBotPaused ? <BotOff className="w-12 h-12 text-amber-600" /> : <Bot className="w-12 h-12 text-[#989164]" />}
+          </div>
+          <div className="flex-1">
+            <h3 className="text-xl font-bold text-slate-800 mb-2">Estado del Bot Conversacional</h3>
+            <p className="text-slate-500 text-sm mb-4">
+              {isBotPaused 
+                ? 'El bot está actualmente pausado. Los mensajes entrantes no recibirán respuestas automáticas.' 
+                : 'El bot está activo y respondiendo automáticamente a todos los mensajes entrantes de los canales conectados.'}
+            </p>
+            <div className="flex items-center gap-2">
+              <span className={`w-3 h-3 rounded-full ${isBotPaused ? 'bg-amber-500' : 'bg-[#989164]'} animate-pulse`}></span>
+              <span className="text-xs font-bold text-slate-600 uppercase tracking-widest">
+                {isBotPaused ? 'Modo Manual' : 'Modo Automático'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal de Configuración Dinámico */}
+        {activeModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+            <div className="bg-white rounded-3xl w-full max-w-lg shadow-2xl overflow-hidden">
+              <div className="px-8 py-6 border-b flex justify-between items-center bg-slate-50">
+                <div>
+                  <h3 className="text-xl font-bold text-slate-800 capitalize">Configurar {activeModal}</h3>
+                  <p className="text-xs text-slate-500 mt-1">Ingresa las credenciales de la API oficial</p>
+                </div>
+                <button onClick={() => setActiveModal(null)} className="p-2 hover:bg-slate-200 rounded-full transition-colors">
+                  <X className="w-5 h-5 text-slate-500" />
+                </button>
+              </div>
+              
+              <div className="p-8">
+                <form onSubmit={(e) => {
+                  e.preventDefault();
+                  const formData = new FormData(e.currentTarget);
+                  const creds = Object.fromEntries(formData.entries()) as Record<string, string>;
+                  handleConnect(activeModal, creds);
+                }} className="space-y-5">
+                  
+                  {activeModal === 'whatsapp' && (
+                    <>
+                      <InputField label="Phone Number ID" name="phoneId" placeholder="Ej: 109283746554321" icon={ShieldCheck} required />
+                      <InputField label="WABA ID" name="wabaId" placeholder="Ej: 987654321012345" icon={Database} required />
+                      <InputField label="Permanent Access Token" name="token" placeholder="EAAG..." icon={Key} type="password" required />
+                    </>
+                  )}
+
+                  {activeModal === 'facebook' || activeModal === 'instagram' && (
+                    <>
+                      <InputField label="Page ID" name="pageId" placeholder="Ej: 1029384756" icon={ShieldCheck} required />
+                      <InputField label="User Access Token" name="token" placeholder="EAAQ..." icon={Key} type="password" required />
+                    </>
+                  )}
+
+                  {activeModal === 'gmail' && (
+                    <>
+                      <InputField label="Client ID" name="clientId" placeholder="xxx.apps.googleusercontent.com" icon={ShieldCheck} required />
+                      <InputField label="Client Secret" name="secret" placeholder="GOCSPX-..." icon={Key} type="password" required />
+                    </>
+                  )}
+
+                  {activeModal === 'dialogflow' && (
+                    <>
+                      <InputField label="Project ID" name="projectId" placeholder="my-bot-project-123" icon={ShieldCheck} required />
+                      <div className="space-y-2">
+                        <label className="text-xs font-bold text-slate-500 uppercase">Service Account JSON</label>
+                        <div className="border-2 border-dashed border-slate-200 rounded-2xl p-8 text-center hover:border-[#989164] transition-colors cursor-pointer bg-slate-50">
+                          <Database className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                          <p className="text-xs text-slate-500">Arrastra tu archivo .json o haz clic para subir</p>
+                          <input type="file" className="hidden" accept=".json" />
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  <div className="pt-6 flex gap-4">
+                    <button
+                      type="button"
+                      onClick={() => setActiveModal(null)}
+                      className="flex-1 py-3 border border-slate-200 rounded-2xl text-sm font-bold text-slate-600 hover:bg-slate-50 transition-all"
+                    >
+                      Cancelar
+                    </button>
+                    <button
+                      disabled={isTesting}
+                      type="submit"
+                      className="flex-1 py-3 bg-[#989164] text-white rounded-2xl text-sm font-bold hover:bg-[#868156] shadow-lg shadow-[#989164]/20 transition-all flex items-center justify-center gap-2"
+                    >
+                      {isTesting ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin" /> Verificando...
+                        </>
+                      ) : (
+                        <>
+                          <Lock className="w-4 h-4" /> Guardar y Conectar
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const InputField = ({ label, name, placeholder, icon: Icon, type = "text", required = false }: any) => (
+  <div className="space-y-1.5">
+    <label className="text-xs font-bold text-slate-500 uppercase ml-1">{label}</label>
+    <div className="relative">
+      <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">
+        <Icon className="w-4 h-4" />
+      </div>
+      <input
+        required={required}
+        name={name}
+        type={type}
+        placeholder={placeholder}
+        className="w-full pl-11 pr-4 py-3 bg-slate-50 border border-slate-200 rounded-2xl text-sm focus:ring-2 focus:ring-[#989164] focus:border-transparent outline-none transition-all"
+      />
+    </div>
+  </div>
+);
+
+export default SettingsView;

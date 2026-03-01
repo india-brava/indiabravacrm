@@ -1,0 +1,96 @@
+
+import React from 'react';
+import { Contact, PipelineStage } from '../types';
+import { Mail, Phone, Filter, Download, Edit2, Trash2 } from 'lucide-react';
+
+interface ContactsViewProps {
+  contacts: Contact[];
+  onEditContact: (contact: Contact) => void;
+  onNewContact: () => void;
+  onDeleteContact: (id: string) => void;
+  stages: PipelineStage[];
+}
+
+const ContactsView: React.FC<ContactsViewProps> = ({ contacts, onEditContact, onNewContact, onDeleteContact, stages }) => {
+  
+  const getStageTitle = (stageId: string) => {
+    const stage = stages.find(s => s.id === stageId);
+    return stage ? stage.title : stageId;
+  };
+
+  const handleExportCSV = () => {
+    if (contacts.length === 0) return;
+    const headers = ["Nombre", "Apellido", "Email", "Telefono", "Canal", "Etapa", "Notas"];
+    const rows = contacts.map(c => [c.firstName, c.lastName, c.email || "", c.phone || "", c.channel, getStageTitle(c.pipelineStage), (c.notes || "").replace(/\n/g, " ")]);
+    const csvContent = [headers.join(","), ...rows.map(row => row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `contactos_india_brava.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div className="p-8 h-full overflow-y-auto">
+      <div className="flex justify-between items-center mb-8">
+        <div>
+          <h2 className="text-2xl font-bold text-slate-800">Contactos</h2>
+          <p className="text-slate-500">Base de datos de India Brava.</p>
+        </div>
+        <div className="flex gap-3">
+          <button onClick={handleExportCSV} className="flex items-center gap-2 bg-white border border-slate-200 px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50">
+            <Download className="w-4 h-4" /> Exportar CSV
+          </button>
+          <button onClick={onNewContact} className="bg-[#989164] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#868156] shadow-lg shadow-[#989164]/20">
+            Nuevo Contacto
+          </button>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-2xl border border-slate-100 shadow-sm overflow-hidden">
+        <table className="w-full text-left border-collapse">
+          <thead>
+            <tr className="bg-slate-50 border-b border-slate-100">
+              <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Nombre</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Canal</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Etapa</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Notas</th>
+              <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider"></th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-50">
+            {contacts.length > 0 ? contacts.map(contact => (
+              <tr key={contact.id} className="hover:bg-slate-50/50 transition-colors group">
+                <td className="px-6 py-4">
+                  <div className="flex items-center gap-3">
+                    <img src={contact.avatar} alt={contact.firstName} className="w-10 h-10 rounded-full bg-slate-100" />
+                    <div>
+                      <p className="font-semibold text-slate-800">{contact.firstName} {contact.lastName}</p>
+                      <p className="text-xs text-slate-400">{contact.email || contact.phone || 'Sin datos'}</p>
+                    </div>
+                  </div>
+                </td>
+                <td className="px-6 py-4"><span className="text-xs font-medium text-slate-600 capitalize">{contact.channel}</span></td>
+                <td className="px-6 py-4"><span className="text-xs text-slate-600 capitalize font-medium bg-slate-100 px-2 py-1 rounded-lg">{getStageTitle(contact.pipelineStage)}</span></td>
+                <td className="px-6 py-4"><p className="text-xs text-slate-500 truncate max-w-[200px]">{contact.notes || '-'}</p></td>
+                <td className="px-6 py-4 text-right">
+                  <div className="flex items-center justify-end gap-2">
+                    <button onClick={() => onEditContact(contact)} className="p-2 text-slate-400 hover:text-[#989164] hover:bg-[#989164]/10 rounded-lg transition-all"><Edit2 className="w-4 h-4" /></button>
+                    <button onClick={() => onDeleteContact(contact.id)} className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                </td>
+              </tr>
+            )) : (
+              <tr><td colSpan={5} className="px-6 py-12 text-center text-slate-400">No hay contactos registrados</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+};
+
+export default ContactsView;
